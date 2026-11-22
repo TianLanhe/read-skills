@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="$language">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>$title</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --paper: #f5f6fb;
+  --ink: #1a2038;
+  --muted: #565d75;
+  --rule: #cdd2e2;
+  --accent: #3645ad;
+  --surface: #e9ecf8;
+  --serif: "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", "Georgia", serif;
+  --sans: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #161a29;
+    --ink: #f1f2fa;
+    --muted: #b1b9d2;
+    --rule: #434b69;
+    --accent: #b6c1ff;
+    --surface: #252c46;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  color: var(--ink);
+  background: var(--paper);
+  font: 1.0625rem/1.85 var(--sans);
+  overflow-wrap: anywhere;
+}
+main { width: min(calc(100% - 2rem), 47rem); margin: 0 auto; padding: clamp(2rem, 7vw, 5.5rem) 0 4rem; }
+header { border-top: .25rem solid var(--accent); border-bottom: 1px solid var(--rule); padding: 1.5rem 0 1.35rem; }
+h1, h2, h3, h4, p { margin: 0; }
+h1, h3, h4 { font-family: var(--serif); line-height: 1.42; }
+h1 { font-size: clamp(2rem, 5.7vw, 3.45rem); font-weight: 700; text-wrap: balance; }
+.coverage, .gaps, .spoiler { color: var(--muted); font-size: .9rem; }
+.coverage { margin-top: .6rem; }
+.coverage span { font-weight: 650; margin-inline-end: .55rem; }
+.gaps { margin-top: .65rem; }
+.gaps ul { margin: 0; padding-inline-start: 1.3rem; }
+.spoiler { color: var(--accent); font-weight: 650; margin-top: .35rem; }
+.depth { border: 0; padding: 0; margin: 1.3rem 0 0; }
+.depth legend { padding: 0; color: var(--muted); font-size: .85rem; }
+.depth label { display: inline-block; position: relative; margin: .25rem .4rem .25rem 0; }
+.depth input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.depth label span {
+  display: inline-block;
+  padding: .28rem .8rem;
+  border: 1px solid var(--rule);
+  border-radius: .2rem;
+  cursor: pointer;
+  font-size: .95rem;
+}
+.depth input:checked + span { border-color: var(--accent); color: var(--accent); background: var(--surface); font-weight: 650; }
+:focus-visible, .depth input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 3px; }
+article { padding-top: 1.35rem; }
+article:not([hidden]) + article:not([hidden]) { margin-top: 2rem; border-top: 1px solid var(--rule); }
+.mode-title { font-size: .9rem; color: var(--muted); font-weight: 650; margin-bottom: .45rem; }
+article .overview { font-size: 1.16rem; line-height: 1.8; margin: .3rem 0 1.1rem; }
+article > p { margin: .75rem 0; }
+article h3 { margin: 1.65rem 0 .5rem; font-size: 1.36rem; }
+article h4 { margin: 1.25rem 0 .35rem; font-size: 1.12rem; }
+article > ol, article > ul { margin: .65rem 0 1rem; padding-inline-start: 1.65rem; }
+a { color: var(--accent); text-underline-offset: .16em; }
+.source-ref { font-size: .76em; font-variant-numeric: tabular-nums; margin-inline-start: .14em; padding: 0 .1em; white-space: nowrap; }
+.contents { background: var(--surface); padding: .75rem 1.1rem; margin: 1rem 0; font-size: .9rem; }
+.contents p { font-weight: 650; }
+.contents ul { margin: .25rem 0 0; padding-inline-start: 1.2rem; }
+.toc-level-2 { margin-inline-start: 1rem; }
+.sources { margin-top: 2.1rem; border-top: 1px solid var(--rule); }
+.sources h3 { margin: .95rem 0 .4rem; }
+details { border-bottom: 1px solid var(--rule); scroll-margin-top: 1rem; }
+details:target, details[open] { background: var(--surface); }
+summary { padding: .55rem .55rem .55rem .35rem; cursor: pointer; font-size: .95rem; }
+.source-number { color: var(--accent); font-variant-numeric: tabular-nums; }
+.source-body { padding: 0 .95rem .85rem 1.6rem; font-size: .94rem; }
+.source-body blockquote {
+  border-inline-start: .18rem solid var(--accent);
+  margin: .65rem 0 0;
+  padding-inline-start: .85rem;
+  font-family: var(--serif);
+  white-space: pre-wrap;
+}
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>$title</h1>
+    <p class="coverage"><span>$coverage</span>$scope</p>
+    $gaps
+    $spoiler
+  </header>
+  $chooser
+  $articles
+</main>
+<script>
+const chooser = document.querySelector('.depth');
+const articles = Array.from(document.querySelectorAll('article[data-mode]'));
+
+function selectMode(mode) {
+  for (const article of articles) {
+    article.hidden = article.dataset.mode !== mode;
+  }
+  if (chooser) {
+    for (const control of chooser.querySelectorAll('input')) {
+      control.checked = control.value === mode;
+    }
+  }
+}
+
+function reveal(target, focusSource = false) {
+  const article = target?.closest('article[data-mode]');
+  if (!article) return;
+  selectMode(article.dataset.mode);
+  if (target.tagName === 'DETAILS') {
+    target.open = true;
+    if (focusSource) target.querySelector('summary').focus({ preventScroll: true });
+  }
+}
+
+function revealHash() {
+  const target = document.getElementById(location.hash.slice(1));
+  if (target) {
+    reveal(target);
+    target.scrollIntoView();
+  }
+}
+
+if (chooser) {
+  selectMode(chooser.querySelector('input:checked').value);
+  chooser.hidden = false;
+  chooser.addEventListener('change', (event) => {
+    const mode = event.target.value;
+    selectMode(mode);
+    if (location.hash) history.replaceState(null, '', '#summary-' + mode);
+  });
+}
+
+document.addEventListener('click', (event) => {
+  const anchor = event.target.closest('a.source-ref');
+  if (!anchor || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  const target = document.getElementById(anchor.hash.slice(1));
+  if (!target) return;
+  event.preventDefault();
+  if (anchor.hash !== location.hash) history.pushState(null, '', anchor.hash);
+  reveal(target, true);
+  target.scrollIntoView();
+});
+window.addEventListener('hashchange', revealHash);
+revealHash();
+</script>
+</body>
+</html>

@@ -1,0 +1,4 @@
+interface:
+  display_name: "书籍梗概"
+  short_description: "快速梳理整书、章节或板块，按三个阅读档位提供梗概、关键论据和可核对的原文出处"
+  default_prompt: "用 $reading-summary 给我这本书的 3 分钟梗概，并标出最值得回看的原文位置。"
