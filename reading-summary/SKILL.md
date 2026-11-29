@@ -1,6 +1,6 @@
 ---
 name: reading-summary
-description: Use when the user asks for a book, chapter, or section summary, including 整书或指定章节、板块的简介、梗概、摘要、总结，以及其中的关键论据和原文出处。适用于 30 秒、3 分钟、10 分钟及 HTML 梗概。
+description: Use when the user asks for a book, chapter, or section summary, including 整书或指定章节、板块的简介、梗概、摘要、总结、书籍目录、逐章和逐小节梗概，以及关键论据和原文出处。适用于 30 秒、3 分钟、10 分钟及 HTML 梗概。
 ---
 
 # 书籍梗概
@@ -28,7 +28,9 @@ description: Use when the user asks for a book, chapter, or section summary, inc
 
 ## 选择档位并写作
 
-使用用户指定的档位。未指定时给 **3 分钟**一档，明确要求全部时才给三档。时间是读者的阅读预算，字数是中文正文与直接展示的引文合计的软目标。短材料按内容自然收束，其他语言按读者阅读时间控制。
+普通对话默认给请求范围的 **3 分钟**梗概。整书 HTML 默认包含 **全书 30 秒／3 分钟／10 分钟、逐章 3 分钟、逐小节 30 秒** 五个视图。按用户明确指定的范围、档位、视图收窄。指定单章、节或片段并要求 HTML 时，默认交付该范围的 3 分钟版。明确要求逐章或逐小节时，按对应粒度交付目录和梗概。处理分层交付前阅读 [逐章与逐小节](references/chapter-summary.md)。
+
+时间是读者的阅读预算，字数是中文正文与直接展示的引文合计的软目标。逐章以每章为单位，逐小节以每节为单位。短材料按内容自然收束，其他语言按读者阅读时间控制。
 
 | 档位 | 参考篇幅 | 组织与重点 |
 |---|---:|---|

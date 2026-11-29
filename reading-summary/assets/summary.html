@@ -87,11 +87,68 @@ summary { padding: .55rem .55rem .55rem .35rem; cursor: pointer; font-size: .95r
   font-family: var(--serif);
   white-space: pre-wrap;
 }
+.book-layout:has(.chapter-layout) { width: min(calc(100% - 4rem), 73rem); }
+.book-layout:has(.chapter-layout) > article { max-width: 47rem; }
+.chapter-layout {
+  display: grid;
+  grid-template-columns: clamp(12rem, 22vw, 17rem) minmax(0, 47rem);
+  gap: clamp(1.5rem, 4vw, 4rem);
+  align-items: start;
+  margin-top: 1.4rem;
+}
+.chapter-layout aside {
+  position: sticky;
+  top: 1.25rem;
+  max-height: calc(100vh - 2.5rem);
+  overflow-y: auto;
+  border-inline-end: 1px solid var(--rule);
+  padding: .15rem .8rem 1rem 0;
+  line-height: 1.48;
+  font-size: .87rem;
+}
+.directory-title { margin: 0 0 .7rem .35rem; color: var(--accent); font-weight: 700; }
+.part-title { margin: 1rem .35rem .3rem; color: var(--muted); font-family: var(--serif); font-weight: 700; }
+.chapter-layout aside ul { list-style: none; padding: 0; margin: 0; }
+.chapter-layout aside a, .chapter-layout aside .unavailable {
+  display: block;
+  border-inline-start: .18rem solid transparent;
+  padding: .38rem .45rem;
+}
+.chapter-layout aside a { color: var(--ink); text-decoration: none; }
+.chapter-layout aside a:hover { text-decoration: underline; }
+.chapter-layout aside a[aria-current="location"] {
+  background: var(--surface);
+  border-inline-start-color: var(--accent);
+  color: var(--accent);
+  font-weight: 700;
+}
+.chapter-layout aside .toc-sections { margin-inline-start: .75rem; border-inline-start: 1px solid var(--rule); }
+.entry-badge {
+  display: inline-block;
+  margin-inline-start: .4em;
+  color: var(--muted);
+  font: 600 .75rem/1.4 var(--sans);
+  white-space: nowrap;
+}
+.unavailable { color: var(--muted); }
+.chapter-article { padding-top: 0; scroll-margin-top: 1.25rem; }
+.chapter-article h2 { font: 700 clamp(1.55rem, 3vw, 2.35rem)/1.4 var(--serif); }
+.entry-scope { color: var(--muted); font-size: .88rem; margin-top: .35rem; }
+.reading-section { border-top: 1px solid var(--rule); margin-top: 1.35rem; padding: .8rem 0 .35rem; scroll-margin-top: 1.25rem; }
+.reading-section h3 { margin-top: 0; }
+.reading-section .overview { font-size: inherit; margin-bottom: .5rem; }
+.reading-section .sources { margin: .75rem 0 0; border-top: 0; }
+.reading-section .sources h4 { margin: .4rem 0; font-size: .94rem; }
+.chapter-drill { margin-top: 1.8rem; }
+.chapter-drill ul { margin: .4rem 0; padding-inline-start: 1.35rem; }
+.chapter-turn { display: flex; justify-content: space-between; gap: 1rem; border-top: 1px solid var(--rule); margin-top: 1.8rem; padding-top: .65rem; }
+.chapter-turn:empty { display: none; }
+.chapter-turn a[rel="next"] { margin-inline-start: auto; }
 [hidden] { display: none !important; }
 </style>
 </head>
 <body>
-<main>
+<main class="book-layout" data-default-mode="$default">
   <header>
     <h1>$title</h1>
     <p class="coverage"><span>$coverage</span>$scope</p>
@@ -100,29 +157,54 @@ summary { padding: .55rem .55rem .55rem .35rem; cursor: pointer; font-size: .95r
   </header>
   $chooser
   $articles
+  $layered
 </main>
 <script>
 const chooser = document.querySelector('.depth');
+const layout = document.querySelector('.chapter-layout');
 const articles = Array.from(document.querySelectorAll('article[data-mode]'));
+const directories = Array.from(document.querySelectorAll('[data-directory]'));
+const defaultMode = document.querySelector('main').dataset.defaultMode;
+let currentChapter = articles.find((article) => article.dataset.chapter)?.dataset.chapter;
 
-function selectMode(mode) {
+function selectMode(mode, chapter) {
+  const matches = articles.filter((article) => article.dataset.mode === mode);
+  const visible = matches.find((article) => article.dataset.chapter === (chapter ?? currentChapter)) ?? matches[0];
+  if (!visible) return;
+  if (visible.dataset.chapter) currentChapter = visible.dataset.chapter;
   for (const article of articles) {
-    article.hidden = article.dataset.mode !== mode;
+    article.hidden = article !== visible;
+  }
+  if (layout) {
+    layout.hidden = !visible.dataset.chapter;
+    for (const directory of directories) {
+      directory.hidden = directory.dataset.directory !== mode;
+      for (const link of directory.querySelectorAll('[data-chapter-link]')) {
+        if (link.dataset.chapterLink === currentChapter) link.setAttribute('aria-current', 'location');
+        else link.removeAttribute('aria-current');
+      }
+      for (const list of directory.querySelectorAll('[data-child-chapter]')) {
+        list.hidden = list.dataset.childChapter !== currentChapter;
+      }
+    }
   }
   if (chooser) {
     for (const control of chooser.querySelectorAll('input')) {
       control.checked = control.value === mode;
     }
   }
+  return visible;
 }
 
-function reveal(target, focusSource = false) {
+function reveal(target, moveFocus = false) {
   const article = target?.closest('article[data-mode]');
   if (!article) return;
-  selectMode(article.dataset.mode);
+  selectMode(article.dataset.mode, article.dataset.chapter);
   if (target.tagName === 'DETAILS') {
     target.open = true;
-    if (focusSource) target.querySelector('summary').focus({ preventScroll: true });
+    if (moveFocus) target.querySelector('summary').focus({ preventScroll: true });
+  } else if (moveFocus) {
+    target.querySelector('[tabindex="-1"]')?.focus({ preventScroll: true });
   }
 }
 
@@ -131,21 +213,28 @@ function revealHash() {
   if (target) {
     reveal(target);
     target.scrollIntoView();
+  } else if (layout && !location.hash) {
+    selectMode(defaultMode, articles.find((article) => article.dataset.chapter)?.dataset.chapter);
   }
 }
 
+selectMode(defaultMode);
 if (chooser) {
-  selectMode(chooser.querySelector('input:checked').value);
   chooser.hidden = false;
   chooser.addEventListener('change', (event) => {
     const mode = event.target.value;
-    selectMode(mode);
-    if (location.hash) history.replaceState(null, '', '#summary-' + mode);
+    const article = selectMode(mode);
+    if (layout && article) {
+      const hash = '#' + article.id;
+      if (location.hash !== hash) history.pushState(null, '', hash);
+    } else if (location.hash) {
+      history.replaceState(null, '', '#summary-' + mode);
+    }
   });
 }
 
 document.addEventListener('click', (event) => {
-  const anchor = event.target.closest('a.source-ref');
+  const anchor = event.target.closest('a.source-ref, a[data-reading-link]');
   if (!anchor || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
   const target = document.getElementById(anchor.hash.slice(1));
   if (!target) return;
