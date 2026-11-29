@@ -48,52 +48,52 @@ def as_text(value, context):
     return value
 
 
-def inline(text, mode, source_count, source_label):
+def format_inline(text, mode, source_count, literal_text, bold_text, source_ref):
     rendered = []
     start = 0
     for token in INLINE.finditer(text):
-        rendered.append(escape(text[start:token.start()]))
+        rendered.append(literal_text(text[start:token.start()]))
         bold, literal, reference = token.groups()
         if bold is not None:
-            rendered.append(f'<strong>{inline(bold, mode, source_count, source_label)}</strong>')
+            rendered.append(bold_text(format_inline(bold, mode, source_count, literal_text, bold_text, source_ref)))
         elif literal is not None:
-            rendered.append(literal)
+            rendered.append(literal_text(literal))
         else:
             number = int(reference)
             if number > source_count:
                 raise ValueError(f'{mode}: [{number}] has no corresponding source')
-            rendered.append(
-                f'<a class="source-ref" href="#source-{mode}-{number}" '
-                f'aria-label="{source_label} {number}">[{number}]</a>'
-            )
+            rendered.append(source_ref(number))
         start = token.end()
-    rendered.append(escape(text[start:]))
+    rendered.append(literal_text(text[start:]))
     return ''.join(rendered)
+
+
+def read_sources(sources, mode):
+    for number, data in enumerate(sources, 1):
+        context = f'{mode} source {number}'
+        source = as_object(data, context)
+        location = as_text(source.get('location'), f'{context} location')
+        reason = as_text(source.get('reason'), f'{context} reason')
+        excerpt = as_text(source['excerpt'], f'{context} excerpt') if 'excerpt' in source else ''
+        yield number, location, reason, excerpt
 
 
 def render_sources(sources, mode, label, heading='h3'):
     if not sources:
         return ''
     entries = []
-    for number, data in enumerate(sources, 1):
-        source = as_object(data, f'{mode} source {number}')
-        location = escape(as_text(source.get('location'), f'{mode} source {number} location'))
-        reason = escape(as_text(source.get('reason'), f'{mode} source {number} reason'))
-        excerpt = ''
-        if 'excerpt' in source:
-            excerpt = escape(as_text(source['excerpt'], f'{mode} source {number} excerpt'))
-            excerpt = f'<blockquote>{excerpt}</blockquote>'
+    for number, location, reason, excerpt in read_sources(sources, mode):
+        quotation = f'<blockquote>{escape(excerpt)}</blockquote>' if excerpt else ''
         entries.append(
             f'<details id="source-{mode}-{number}">'
-            f'<summary><span class="source-number">[{number}]</span> {location}</summary>'
-            f'<div class="source-body"><p>{reason}</p>{excerpt}</div></details>'
+            f'<summary><span class="source-number">[{number}]</span> {escape(location)}</summary>'
+            f'<div class="source-body"><p>{escape(reason)}</p>{quotation}</div></details>'
         )
     return f'<section class="sources" aria-label="{label}"><{heading}>{label}</{heading}>{"".join(entries)}</section>'
 
 
-def render_blocks(blocks, mode, format_inline, contents_label, base_level=2):
-    markup = []
-    headings = []
+def read_blocks(blocks, mode):
+    has_heading = False
     for entry in blocks:
         block = as_object(entry, f'{mode} block')
         kind = block.get('kind')
@@ -101,29 +101,41 @@ def render_blocks(blocks, mode, format_inline, contents_label, base_level=2):
             level = block.get('level', 1)
             if type(level) is not int or level not in (1, 2):
                 raise ValueError(f'{mode}: heading level must be 1 or 2')
-            if level == 2 and not headings:
+            if level == 2 and not has_heading:
                 raise ValueError(f'{mode}: the first heading must have level 1')
-            identifier = f'section-{mode}-{len(headings) + 1}'
-            heading = escape(as_text(block.get('text'), f'{mode} heading'))
-            tag = f'h{level + base_level}'
-            headings.append((identifier, heading, level))
-            markup.append(f'<{tag} id="{identifier}">{heading}</{tag}>')
+            has_heading = True
+            yield kind, as_text(block.get('text'), f'{mode} heading'), level
         elif kind == 'paragraph':
-            paragraph = as_text(block.get('text'), f'{mode} paragraph')
-            markup.append(f'<p>{format_inline(paragraph)}</p>')
+            yield kind, as_text(block.get('text'), f'{mode} paragraph'), None
         elif kind == 'list':
             items = as_list(block.get('items'), f'{mode} list items')
             ordered = block.get('ordered', False)
             if not items or not isinstance(ordered, bool):
                 raise ValueError(f'{mode}: a list needs items and a boolean ordered flag')
-            tag = 'ol' if ordered else 'ul'
-            entries = ''.join(f'<li>{format_inline(as_text(item, f"{mode} list item"))}</li>' for item in items)
-            markup.append(f'<{tag}>{entries}</{tag}>')
+            yield kind, [as_text(item, f'{mode} list item') for item in items], ordered
         else:
             raise ValueError(f'{mode}: unknown block kind {kind!r}')
 
+
+def render_blocks(blocks, mode, render_inline, contents_label=None, base_level=2):
+    markup = []
+    headings = []
+    for kind, value, option in read_blocks(blocks, mode):
+        if kind == 'heading':
+            identifier = f'section-{mode}-{len(headings) + 1}'
+            heading = escape(value)
+            tag = f'h{option + base_level}'
+            headings.append((identifier, heading, option))
+            markup.append(f'<{tag} id="{identifier}">{heading}</{tag}>')
+        elif kind == 'paragraph':
+            markup.append(f'<p>{render_inline(value)}</p>')
+        else:
+            tag = 'ol' if option else 'ul'
+            entries = ''.join(f'<li>{render_inline(item)}</li>' for item in value)
+            markup.append(f'<{tag}>{entries}</{tag}>')
+
     contents = ''
-    if len(headings) >= 3 or (mode == '10m' and len(headings) >= 2):
+    if contents_label and (len(headings) >= 3 or (mode == '10m' and len(headings) >= 2)):
         links = ''.join(
             f'<li class="toc-level-{level}"><a href="#{identifier}">{heading}</a></li>'
             for identifier, heading, level in headings
@@ -132,19 +144,29 @@ def render_blocks(blocks, mode, format_inline, contents_label, base_level=2):
     return contents + ''.join(markup)
 
 
-def render_summary(data, identifier, language, base_level=2):
+def read_summary(data, identifier):
     summary = as_object(data, f'{identifier} summary')
+    return (
+        as_text(summary.get('overview'), f'{identifier} overview'),
+        as_list(summary.get('blocks', []), f'{identifier} blocks'),
+        as_list(summary.get('sources', []), f'{identifier} sources'),
+    )
+
+
+def render_summary(data, identifier, language, base_level=2):
+    overview, blocks, sources = read_summary(data, identifier)
     _, _, _, _, contents_label, sources_label, ref_label = LABELS[language]
-    sources = as_list(summary.get('sources', []), f'{identifier} sources')
 
-    def format_inline(text):
-        return inline(text, identifier, len(sources), ref_label)
+    def source_ref(number):
+        return (f'<a class="source-ref" href="#source-{identifier}-{number}" '
+                f'aria-label="{ref_label} {number}">[{number}]</a>')
 
-    overview = format_inline(as_text(summary.get('overview'), f'{identifier} overview'))
-    blocks = render_blocks(as_list(summary.get('blocks', []), f'{identifier} blocks'),
-                           identifier, format_inline, contents_label, base_level)
+    def render_inline(text):
+        return format_inline(text, identifier, len(sources), escape, lambda value: f'<strong>{value}</strong>', source_ref)
+
+    blocks = render_blocks(blocks, identifier, render_inline, contents_label, base_level)
     index = render_sources(sources, identifier, sources_label, f'h{base_level + 1}')
-    return f'<p class="overview">{overview}</p>{blocks}{index}'
+    return f'<p class="overview">{render_inline(overview)}</p>{blocks}{index}'
 
 
 def read_entry(data, number, context, section=False):
@@ -273,20 +295,16 @@ def render_layered(chapters, views, language):
             f'<div class="chapter-content">{"".join(articles)}</div></div>')
 
 
-def render_document(data):
+def read_report(data):
     report = as_object(data, 'report')
-    title = escape(as_text(report.get('title'), 'title'))
-    scope = escape(as_text(report.get('scope'), 'scope'))
+    title = as_text(report.get('title'), 'title')
+    scope = as_text(report.get('scope'), 'scope')
     language = as_text(report.get('lang', 'zh-CN'), 'lang')
     lang_key = 'zh' if language.lower().split('-')[0] == 'zh' else 'en'
-    coverage, gap_label, spoiler_label, depth_label, *_ = LABELS[lang_key]
-    gaps = as_list(report.get('gaps', []), 'gaps')
-    gap_markup = ''.join(f'<li>{escape(as_text(gap, "source gap"))}</li>' for gap in gaps)
-    gaps_markup = f'<div class="gaps"><strong>{gap_label}</strong><ul>{gap_markup}</ul></div>' if gaps else ''
+    gaps = [as_text(gap, 'source gap') for gap in as_list(report.get('gaps', []), 'gaps')]
     spoiler = report.get('spoiler', False)
     if not isinstance(spoiler, bool):
         raise ValueError('spoiler must be a boolean')
-    spoiler_markup = f'<p class="spoiler">{spoiler_label}</p>' if spoiler else ''
 
     by_mode = {}
     for entry in as_list(report.get('summaries', []), 'summaries'):
@@ -308,6 +326,21 @@ def render_document(data):
     if views and not isinstance(whole_book, bool):
         raise ValueError('whole_book must be a boolean')
     full_coverage = whole_book and not gaps and all(chapter['status'] == 'complete' for chapter in chapters)
+    return {
+        'title': title, 'scope': scope, 'language': language, 'lang_key': lang_key, 'gaps': gaps,
+        'spoiler': spoiler, 'summaries': by_mode, 'views': views, 'chapters': chapters, 'full_coverage': full_coverage,
+    }
+
+
+def render_document(data):
+    report = read_report(data)
+    lang_key = report['lang_key']
+    coverage, gap_label, spoiler_label, depth_label, *_ = LABELS[lang_key]
+    gap_markup = ''.join(f'<li>{escape(gap)}</li>' for gap in report['gaps'])
+    gaps_markup = f'<div class="gaps"><strong>{gap_label}</strong><ul>{gap_markup}</ul></div>' if gap_markup else ''
+    spoiler_markup = f'<p class="spoiler">{spoiler_label}</p>' if report['spoiler'] else ''
+    by_mode, views, chapters = report['summaries'], report['views'], report['chapters']
+    full_coverage = report['full_coverage']
     overview_label = (BOOK_LABELS if full_coverage else PARTIAL_LABELS)[lang_key]
     modes = [mode for mode in DEPTHS if mode in by_mode] + [mode for mode in CHAPTER_VIEWS if mode in views]
     default = '3m' if '3m' in by_mode else modes[0]
@@ -335,25 +368,27 @@ def render_document(data):
     if len(controls) > 1:
         chooser = f'<fieldset class="depth" hidden><legend>{depth_label}</legend>{"".join(controls)}</fieldset>'
     return Template(TEMPLATE.read_text(encoding='utf-8')).substitute(
-        language=escape(language), title=title, coverage=coverage, scope=scope, gaps=gaps_markup,
+        language=escape(report['language']), title=escape(report['title']), coverage=coverage,
+        scope=escape(report['scope']), gaps=gaps_markup,
         spoiler=spoiler_markup, chooser=chooser, articles=''.join(articles), default=default,
         layered=render_layered(chapters, views, lang_key) if views else '',
     )
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+def run_export(extension, render, description):
+    parser = argparse.ArgumentParser(description=description)
     parser.add_argument('summary', type=Path, help='UTF-8 JSON containing the checked summary')
-    parser.add_argument('--output', type=Path, required=True, help='path to a new HTML file')
+    parser.add_argument('--output', type=Path, required=True, help=f'path to a new {extension} file')
     args = parser.parse_args()
-    if args.output.suffix.lower() != '.html':
-        parser.error('--output must have an .html extension')
+    if args.output.suffix.lower() != f'.{extension}':
+        parser.error(f'--output must have a .{extension} extension')
 
     try:
         data = json.loads(args.summary.read_text(encoding='utf-8'))
-        document = render_document(data)
-        with args.output.open('x', encoding='utf-8') as output:
-            output.write(document)
+        document = render(data)
+        content = document.encode('utf-8') if isinstance(document, str) else document
+        with args.output.open('xb') as output:
+            output.write(content)
     except FileExistsError:
         parser.exit(2, f'Output already exists: {args.output}\n')
     except (OSError, ValueError) as error:
@@ -362,4 +397,4 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    run_export('html', render_document, __doc__)
